@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>n8n Automatizacijų Valdymas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #11141c; /* Very dark slate/blue background */
+        }
+    </style>
+</head>
+<body class="text-slate-200 antialiased min-h-screen flex items-center justify-center p-4 sm:p-8">
+
+    <div class="relative w-full max-w-3xl">
+        <!-- Glow effect behind the container -->
+        <div class="absolute -inset-0.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 rounded-3xl blur-xl opacity-30"></div>
+        
+        <!-- Main Window Container -->
+        <div class="relative bg-[#161b22] rounded-2xl shadow-2xl border border-slate-700/50 overflow-hidden flex flex-col">
+            
+            <!-- Window Header (macOS style dots + URL) -->
+            <div class="px-5 py-3 flex items-center gap-4 border-b border-slate-800 bg-[#161b22]">
+                <div class="flex gap-2">
+                    <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                    <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+                    <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                </div>
+                <div class="text-xs text-slate-500 font-mono tracking-wide">
+                    localhost:3000/dashboard
+                </div>
+            </div>
+
+            <!-- Dashboard Content -->
+            <div class="p-6 sm:p-8">
+                <!-- Title & System Status -->
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
+                    <h1 class="text-2xl font-bold text-white tracking-tight">Automatizacijų Būsenos Apžvalga</h1>
+                    <div class="px-3 py-1 rounded border border-emerald-500/30 text-emerald-400 text-sm font-medium flex items-center shadow-[0_0_10px_rgba(16,185,129,0.1)]">
+                        Sistemos būsena: Aktyvi
+                    </div>
+                </div>
+
+                <!-- Stats Row -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+                    <div class="bg-[#1c212b] rounded-xl p-5 flex flex-col items-center justify-center border border-slate-800/80">
+                        <span class="text-slate-400 text-sm mb-1">Iš viso automatizacijų</span>
+                        <span id="stat-total" class="text-3xl font-bold text-white">—</span>
+                    </div>
+                    <div class="bg-[#1c212b] rounded-xl p-5 flex flex-col items-center justify-center border border-slate-800/80">
+                        <span class="text-slate-400 text-sm mb-1">Įjungtos</span>
+                        <span id="stat-active" class="text-3xl font-bold text-emerald-400">—</span>
+                    </div>
+                    <div class="bg-[#1c212b] rounded-xl p-5 flex flex-col items-center justify-center border border-slate-800/80">
+                        <span class="text-slate-400 text-sm mb-1">Aktyvūs procesai</span>
+                        <span id="stat-ratio" class="text-3xl font-bold text-blue-400">—</span>
+                    </div>
+                </div>
+
+                <!-- Workflows List -->
+                <div id="workflows-list" class="flex flex-col gap-3">
+                    <div id="loading-state" class="bg-[#1c212b] rounded-xl p-8 flex items-center justify-center border border-slate-800 text-slate-400">
+                        Kraunami duomenys...
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Footer text -->
+        <div class="text-center mt-6 text-slate-500 text-sm">
+            Duomenys atnaujinami realiu laiku iš n8n API
+        </div>
+    </div>
+
+    <script>
+        const WEBHOOK_URL = 'https://baikas6.app.n8n.cloud/webhook/de818cd8-4bc0-4f03-8b67-7d74947e7b08';
+        const UPDATE_WEBHOOK_URL = 'https://baikas6.app.n8n.cloud/webhook/bd3e9716-dda0-4f98-ad5c-1997b65d551e';
+
+        function updateWorkflowStyle(item, isActive) {
+            const dot = item.querySelector('.status-dot');
+            const title = item.querySelector('.title-text');
+            const statusText = item.querySelector('.status-text');
+
+            if (isActive) {
+                item.classList.remove('opacity-60');
+                dot.classList.remove('bg-slate-500');
+                dot.classList.add('bg-emerald-500', 'shadow-[0_0_8px_rgba(16,185,129,0.6)]');
+                title.classList.remove('text-slate-400');
+                title.classList.add('text-white');
+                statusText.classList.remove('text-slate-500');
+                statusText.classList.add('text-slate-400');
+                statusText.textContent = 'Būsena: Įjungta';
+            } else {
+                item.classList.add('opacity-60');
+                dot.classList.remove('bg-emerald-500', 'shadow-[0_0_8px_rgba(16,185,129,0.6)]');
+                dot.classList.add('bg-slate-500');
+                title.classList.remove('text-white');
+                title.classList.add('text-slate-400');
+                statusText.classList.remove('text-slate-400');
+                statusText.classList.add('text-slate-500');
+                statusText.textContent = 'Būsena: Išjungta';
+            }
+        }
+
+        function updateStats(workflows) {
+            const total = workflows.length;
+            const active = workflows.filter(w => w['Įjungta']).length;
+
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-active').textContent = active;
+            document.getElementById('stat-ratio').textContent = `${active}/${total}`;
+        }
+
+        function renderWorkflows(workflows) {
+            const list = document.getElementById('workflows-list');
+            list.innerHTML = '';
+
+            workflows.forEach(workflow => {
+                const isActive = Boolean(workflow['Įjungta']);
+                const item = document.createElement('div');
+                item.className = `bg-[#1c212b] rounded-xl p-4 sm:px-6 flex justify-between items-center border border-slate-800 transition-colors hover:border-slate-700 workflow-item${isActive ? '' : ' opacity-60'}`;
+                item.dataset.id = workflow.ID;
+                item.dataset.workflowId = workflow.workflow_id;
+
+                item.innerHTML = `
+                    <div class="flex items-center gap-4">
+                        <div class="w-2.5 h-2.5 rounded-full status-dot ${isActive ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-500'}"></div>
+                        <div>
+                            <h3 class="font-semibold text-lg title-text ${isActive ? 'text-white' : 'text-slate-400'}">${workflow.Pavadinimas}</h3>
+                            <p class="text-sm mt-0.5 status-text ${isActive ? 'text-slate-400' : 'text-slate-500'}">${isActive ? 'Būsena: Įjungta' : 'Būsena: Išjungta'}</p>
+                        </div>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer ml-4">
+                        <input type="checkbox" class="sr-only peer toggle-input" ${isActive ? 'checked' : ''}>
+                        <div class="w-11 h-6 bg-[#334155] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                    </label>
+                `;
+
+                const toggle = item.querySelector('.toggle-input');
+                toggle.addEventListener('change', async function() {
+                    const newStatus = this.checked;
+                    const previousStatus = !newStatus;
+                    const statusText = item.querySelector('.status-text');
+
+                    toggle.disabled = true;
+                    statusText.textContent = 'Išsaugoma...';
+
+                    try {
+                        const response = await fetch(UPDATE_WEBHOOK_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                id: Number(item.dataset.id),
+                                naujas_statusas: newStatus
+                            })
+                        });
+
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                        updateWorkflowStyle(item, newStatus);
+                        updateStats(
+                            Array.from(document.querySelectorAll('.workflow-item')).map(el => ({
+                                'Įjungta': el.querySelector('.toggle-input').checked
+                            }))
+                        );
+                    } catch (error) {
+                        toggle.checked = previousStatus;
+                        updateWorkflowStyle(item, previousStatus);
+                        statusText.textContent = 'Klaida: nepavyko išsaugoti';
+                        statusText.classList.remove('text-slate-400', 'text-slate-500');
+                        statusText.classList.add('text-red-400');
+                        setTimeout(() => {
+                            updateWorkflowStyle(item, previousStatus);
+                        }, 2500);
+                    } finally {
+                        toggle.disabled = false;
+                    }
+                });
+
+                list.appendChild(item);
+            });
+        }
+
+        function showError(message) {
+            document.getElementById('workflows-list').innerHTML = `
+                <div class="bg-[#1c212b] rounded-xl p-8 flex flex-col items-center justify-center border border-red-500/30 text-red-400 gap-2">
+                    <span>Nepavyko užkrauti duomenų</span>
+                    <span class="text-sm text-slate-500">${message}</span>
+                </div>
+            `;
+        }
+
+        async function loadWorkflows() {
+            try {
+                const response = await fetch(WEBHOOK_URL);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                const workflows = await response.json();
+                if (!Array.isArray(workflows)) throw new Error('Netinkamas atsakymo formatas');
+
+                updateStats(workflows);
+                renderWorkflows(workflows);
+            } catch (error) {
+                showError(error.message);
+            }
+        }
+
+        loadWorkflows();
+    </script>
+</body>
+</html>
